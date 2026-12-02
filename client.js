@@ -1368,22 +1368,6 @@
         );
       }
 
-      function Header(props) {
-        const { lang, compact } = props;
-        return h(
-          'div',
-          { className: 'pr-head' + (compact ? ' is-compact' : '') },
-          h('span', { className: 'pr-mark' }, h(Icon.piano, { size: 18 })),
-          h(
-            'div',
-            { className: 'pr-brand' },
-            h('span', { className: 'pr-brand-title' }, translate(lang, 'title')),
-            h('span', { className: 'pr-brand-tag' }, translate(lang, 'tagline')),
-          ),
-          h('span', { className: 'pr-head-keys', 'aria-hidden': 'true' }, Array.from({ length: 7 }).map((_, i) => h('i', { key: i }))),
-        );
-      }
-
       function themeClass(ctx) {
         // The web client exposes the active theme id; a light theme needs slightly
         // deeper gold for contrast on white surfaces.
@@ -1740,18 +1724,7 @@
 .pr-root img { display: block; }
 .pr-root ::selection { background: var(--pr-gold-soft); }
 
-/* ---------------------------------------------------------------- panel */
-.pr-panel {
-  position: relative;
-  display: flex; flex-direction: column; height: 100%; min-height: 0;
-  background:
-    radial-gradient(120% 60% at 50% -10%, rgba(200, 161, 92, 0.10), transparent 62%),
-    var(--dsw-alias-bg-layer-1);
-}
-.pr-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 8px; }
-.pr-head-keys { display: flex; gap: 2px; margin-left: auto; opacity: .5; }
-.pr-head-keys i { width: 3px; border-radius: 1px; background: currentColor; height: 14px; opacity: .35; }
-.pr-head-keys i:nth-child(2n) { height: 9px; margin-top: 5px; }
+/* ---------------------------------------------------------------- brand */
 .pr-mark {
   width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
   color: var(--pr-gold);
