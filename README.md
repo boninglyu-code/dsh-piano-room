@@ -17,7 +17,9 @@ An in-sidebar classical piano salon for DeepSeek Harness: search, a queue, a per
 - **封面**：曲目封面由接口带回；缺失时退化为音符占位。
 - **热门作曲家**：13 位（肖邦、贝多芬、巴赫、莫扎特、德彪西、李斯特、舒曼、舒伯特、拉赫玛尼诺夫、萨蒂、柴可夫斯基、勃拉姆斯、门德尔松），点头像进入该作曲家的热门曲目。
 - **单曲播放排行**：按本机实际播放次数统计 Top 8；没播过时展示内置「名曲榜」（21 首，构建期逐条探测过可播）。
-- **收藏 / 队列 / 音量 / 循环模式**：存本机，重开还在。
+- **收藏 / 队列 / 音量 / 循环模式**：存本机，重开还在（队列恢复后是暂停态，不自动出声）。
+- **一键播放全部**：编辑精选、你的排行、作曲家作品页标题旁都有「播放全部」。
+- **封面兜底**：封面加载失败时退回音符占位，不会留下可见的破图或空 `src` 请求。
 
 ## 安装
 
@@ -38,7 +40,7 @@ plugin_manager  install_bundle  target = <本地路径>/dsh-piano-room
 
 ## 音源与边界
 
-- 音源是**网易云音乐公开 Web 接口**，仅供个人欣赏；`fee=1` 的 VIP 曲目无法播放，播放器会自动跳过并提示。
+- 音源是**网易云音乐公开 Web 接口**，仅供个人欣赏；`fee=1` 的 VIP 曲目无法播放，点它会就地提示「换一首」而不会偷偷跳到别的曲子。
 - 接口偶发限流（`code:406`「操作频繁」），Host 侧会退避重试一次，仍失败时面板给「重新搜索」。
 - 浏览器侧没有 CORS 资格，所有请求都经 Host 代理；音频走 `Range` 透传，所以进度条可以真正拖动。
 - 内置精选曲目是构建期快照。接口若改版，搜索仍可用，内置 id 可能失配——重跑 `tools/collect-v2.mjs` 与 `tools/inject-data.mjs` 即可再生成。
@@ -67,7 +69,7 @@ python tools/make-icon.py     # 重新渲染市场图标 assets/icon-180.png
 
 ## English
 
-A classical piano salon in the DSH sidebar. Search the public NetEase Cloud Music web API (Chinese or English queries), play through a host-side proxy that follows the 302 and forwards `Range` so seeking works, browse 13 composers' popular works, and keep a local play-count ranking plus favourites. VIP-only tracks are skipped with a notice. Playback state lives outside React, so switching panels never stops the music.
+A classical piano salon in the DSH sidebar. Search the public NetEase Cloud Music web API (Chinese or English queries), play through a host-side proxy that follows the 302 and forwards `Range` so seeking works, browse 13 composers' popular works, and keep a local play-count ranking plus favourites. VIP-only tracks are refused with a notice instead of being skipped silently. Playback state lives outside React, so switching panels never stops the music, and the last queue is restored paused after a reload.
 
 Install from the marketplace or straight from this repo:
 

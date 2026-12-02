@@ -24,9 +24,13 @@ ctx.slots.inject('main', () => ctx.slots.register(
 - `state`（queue / index / playing / time / volume / mode / favorites / plays）是模块级单例；
 - `ensureAudio()` 惰性创建唯一一个 `Audio` 实例，监听 `timeupdate / durationchange / waiting / ended / error`；
 - 订阅用 `listeners: Set<fn>` + `snapshot()`，组件通过 `useSyncExternalStore` 的等价实现（`usePlayer`）订阅；
-- `recordPlay(track)` 写播放次数，`persist()` 用 `localStorage` 的 `dsh-piano-room/v1` 存音量、循环模式、收藏、播放次数。
+- `recordPlay(track)` 写播放次数，`persist()` 用 `localStorage` 的 `dsh-piano-room/v1` 存音量、循环模式、收藏、播放次数，以及**最近队列与当前曲号**（最多 60 首），刷新后面板回到暂停态、点播放即续上。
 
 注意 `state.plays` / `state.favorites` 都做**不可变替换**（新对象、新 Map），否则 `useMemo([snap.plays])` 不会重算——排行会一直卡在旧值。
+
+## 会员曲为什么「拒绝」而不是「跳过」
+
+`startCurrent()` 在发请求前先看 `track.fee === 1`：直接置 `error = 'vip'`、弹一条提示、不碰 `<audio>`。原因是代理对会员曲返回 `404`，若交给 `handleStreamError` 的自动续播逻辑，用户点一首 VIP 会莫名开始播放**别的**曲子——上下文被悄悄换掉，比失败更糟。`handleStreamError` 同样对 `fee === 1` 提前返回；其余真实的播放失败仍保留「一次自动续播、连续两次则停」的旧行为。
 
 ## 音源与代理
 
@@ -34,7 +38,7 @@ ctx.slots.inject('main', () => ctx.slots.register(
 
 1. **归一化**：`cloudsearch/pc` 与 `artist/top/song` 的返回都映射成同一个 `{id,name,artist,album,cover,duration,fee}` 结构，客户端不关心上游字段。
 2. **缓存**：搜索结果 10 分钟（上限 120 条），解析后的 CDN 地址 6 分钟（上限 120 条），避免每次切面板都打上游。
-3. **音频代理**：`/piano-room/audio?id=` 用 `redirect: 'manual'` 手动跟随最多 5 跳，确认 `content-type` 是 `audio/*` 才认；随后按客户端 `Range` 头二次请求并透传 `206 / content-range / accept-ranges`，这样 `<audio>` 可以拖动进度。会员曲会重定向到 404 的 HTML 页，代理返回 502，客户端据此跳过。
+3. **音频代理**：`/piano-room/audio?id=` 用 `redirect: 'manual'` 手动跟随最多 5 跳，确认 `content-type` 是 `audio/*` 才认；随后按客户端 `Range` 头二次请求并透传 `206 / content-range / accept-ranges`，这样 `<audio>` 可以拖动进度。会员曲（`fee=1`）会重定向到 404 的 HTML 页，代理直接返回 `404`，客户端据此提示而不是发起播放。
 
 ## 数据是构建期快照
 
@@ -55,7 +59,7 @@ ctx.slots.inject('main', () => ctx.slots.register(
 
 - 按**组件实例路径**分配 hook 队列（因此条件渲染的子组件能像真 React 一样各持状态）；
 - 桩掉 `document / localStorage / navigator / fetch / Audio`；
-- 依次验证：图标与工作台挂载 → 输入搜索词后真的发出 `/piano-room/search` 且渲染出列表 → 打开作曲家触达 `/piano-room/composer` 并渲染详情 → 点曲目后 `Audio.src` 指向 `/piano-room/audio?id=…` 并 `play()` → 队列面板可展开 → 无 effect 报错。
+- 依次验证（10 项）：图标与工作台挂载 → 预置 `localStorage` 后队列恢复且**不自动播放** → 输入搜索词后真的发出 `/piano-room/search` 且渲染出列表 → 点 `fee=1` 曲目**不会**请求音频代理、只出现提示 → 打开作曲家触达 `/piano-room/composer` 并渲染详情 → 点曲目后 `Audio.src` 指向 `/piano-room/audio?id=…` 并 `play()` → 队列面板可展开 → 无 effect 报错。
 
 它不能替代肉眼验收（配色、间距、真实出声），但能挡住 `ReferenceError`、hook 顺序错乱、空数据崩树这类致命问题。
 

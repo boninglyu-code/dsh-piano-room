@@ -128,6 +128,8 @@
           noTrackHint: '从名曲榜或作曲家开始，音乐会一直播下去。',
           composerWorks: '作品列表',
           retryStream: '重新播放',
+          vipOnly: '会员曲目，这里暂时播不了，换一首吧',
+          playAll: '播放全部',
           clearQueue: '清空队列',
         },
         en: {
@@ -186,6 +188,8 @@
           noTrackHint: 'Start from the ranking or a composer — the music keeps going.',
           composerWorks: 'Repertoire',
           retryStream: 'Play again',
+          vipOnly: 'Members-only track — pick another one',
+          playAll: 'Play all',
           clearQueue: 'Clear queue',
         },
       };
@@ -224,12 +228,17 @@
           const unsubscribe = service.subscribe(() => setLang(readLang(ctx)));
           return typeof unsubscribe === 'function' ? unsubscribe : undefined;
         }, []);
+        uiLang = lang;
         return lang;
       }
 
       /* -------------------------------------------------------- playback */
 
       const PLAY_MODES = ['list', 'single', 'shuffle'];
+
+      /* The store lives outside React, so notices raised from playback need the
+         language the panel is currently rendering in. useLang keeps it fresh. */
+      let uiLang = 'zh';
 
       function clamp(value, min, max) {
         return Math.min(max, Math.max(min, value));
@@ -271,6 +280,24 @@
       }
       if (persisted.plays && typeof persisted.plays === 'object') {
         state.plays = persisted.plays;
+      }
+      // Restore the last queue so a reload does not lose what was playing. It
+      // comes back paused: browsers block autoplay before a user gesture.
+      if (Array.isArray(persisted.queue) && persisted.queue.length) {
+        const restored = persisted.queue.filter((item) => item && item.id != null).map((item) => ({
+          id: item.id,
+          name: item.name || '',
+          artist: item.artist || '',
+          album: item.album || '',
+          cover: item.cover || '',
+          duration: item.duration || 0,
+          composer: item.composer || '',
+          fee: item.fee || 0,
+        }));
+        if (restored.length) {
+          state.queue = restored;
+          state.index = clamp(Number(persisted.index) || 0, 0, restored.length - 1);
+        }
       }
 
       const listeners = new Set();
@@ -369,6 +396,13 @@
       function handleStreamError() {
         state.loading = false;
         state.playing = false;
+        const track = state.queue[state.index];
+        if (track && track.fee === 1) {
+          state.error = 'vip';
+          notify(translate(uiLang, 'vipOnly'));
+          emit();
+          return;
+        }
         state.error = failStreak >= 2 ? 'all_failed' : 'stream_failed';
         emit();
         if (failStreak >= 2) return;
@@ -389,6 +423,8 @@
               mode: state.mode,
               favorites: Array.from(state.favorites.values()),
               plays: state.plays,
+              queue: state.queue.slice(0, 60).map(slim),
+              index: state.index,
             }),
           );
         } catch (error) {
@@ -469,6 +505,18 @@
       function startCurrent() {
         const track = state.queue[state.index];
         if (!track) return;
+        if (track.fee === 1) {
+          // NetEase answers members-only ids with a 404 page. Letting that fall
+          // into the stream-error path would auto-advance into an unrelated song,
+          // so stop here and say why.
+          if (audio && !audio.paused) audio.pause();
+          state.loading = false;
+          state.playing = false;
+          state.error = 'vip';
+          notify(translate(uiLang, 'vipOnly'));
+          emit();
+          return;
+        }
         const element = ensureAudio();
         if (!element) {
           notify('浏览器不支持音频播放');
@@ -1070,6 +1118,7 @@
           h('span', { className: 'pr-section-title' }, props.title),
           props.hint ? h('span', { className: 'pr-section-hint' }, props.hint) : null,
           h('span', { className: 'pr-rule' }),
+          props.action || null,
         );
       }
 
@@ -1370,6 +1419,14 @@
               h('span', { className: 'pr-detail-sub' }, composer.tagline),
             ),
             h('span', { className: 'pr-section-hint' }, works.status === 'ready' ? works.songs.length + ' ' + translate(lang, 'works') : ''),
+            works.status === 'ready' && works.songs.length
+              ? h(
+                  'button',
+                  { type: 'button', className: 'pr-link', onClick: () => actions.playQueue(works.songs, 0) },
+                  h(Icon.play, { size: 10 }),
+                  h('span', null, translate(lang, 'playAll')),
+                )
+              : null,
           ),
           works.status === 'loading'
             ? h(SkeletonRows, { rows: 8 })
@@ -1493,7 +1550,16 @@
                         h(
                           'div',
                           null,
-                          h(SectionHead, { title: curatedMode ? t('curated') : t('ranking'), hint: curatedMode ? t('editorPicks') : t('rankingHint') }),
+                          h(SectionHead, {
+                            title: curatedMode ? t('curated') : t('ranking'),
+                            hint: curatedMode ? t('editorPicks') : t('rankingHint'),
+                            action: h(
+                              'button',
+                              { type: 'button', className: 'pr-link', onClick: () => actions.playQueue(rankingRows, 0) },
+                              h(Icon.play, { size: 10 }),
+                              h('span', null, t('playAll')),
+                            ),
+                          }),
                           h(
                             'div',
                             { className: 'pr-ws-list' },
@@ -1582,6 +1648,9 @@
       function StageCard(props) {
         const { snap, lang } = props;
         const track = snap.track;
+        const [brokenCover, setBrokenCover] = useState('');
+        const coverKey = track ? String(track.id) : '';
+        const showCover = Boolean(track && track.cover && brokenCover !== coverKey);
         const total = snap.duration || seconds(track);
         const current = Math.min(snap.time, total || snap.time);
         return h(
@@ -1590,16 +1659,15 @@
           h(
             'div',
             { className: 'pr-stage-cover' },
-            h('img', {
-              className: 'pr-stage-cover-img',
-              src: track && track.cover ? track.cover : '',
-              alt: '',
-              referrerPolicy: 'no-referrer',
-              onError: (event) => {
-                event.currentTarget.style.visibility = 'hidden';
-              },
-            }),
-            !track ? h('span', { className: 'pr-stage-empty' }, h(Icon.note, { size: 28 })) : null,
+            showCover
+              ? h('img', {
+                  className: 'pr-stage-cover-img',
+                  src: track.cover,
+                  alt: '',
+                  referrerPolicy: 'no-referrer',
+                  onError: () => setBrokenCover(coverKey),
+                })
+              : h('span', { className: 'pr-stage-empty' }, h(Icon.note, { size: 28 })),
             h('div', { className: 'pr-stage-cover-glow', 'aria-hidden': 'true' }),
           ),
           h(
@@ -1643,7 +1711,11 @@
             'div',
             { className: 'pr-stage-foot' },
             h(VolumeControl, { volume: snap.volume, muted: snap.muted, onVolume: actions.setVolume, onMute: actions.toggleMute, lang, full: true }),
-            snap.error ? h('button', { type: 'button', className: 'pr-link', onClick: () => actions.jumpTo(snap.index) }, translate(lang, 'retryStream')) : null,
+            snap.error === 'vip'
+              ? h('span', { className: 'pr-stage-note' }, translate(lang, 'vipOnly'))
+              : snap.error
+                ? h('button', { type: 'button', className: 'pr-link', onClick: () => actions.jumpTo(snap.index) }, translate(lang, 'retryStream'))
+                : null,
           ),
         );
       }
@@ -1723,6 +1795,8 @@
 .pr-section-head { display: flex; align-items: baseline; gap: 8px; margin: 18px 4px 8px; }
 .pr-section-title { font-size: 11px; letter-spacing: .14em; color: var(--dsw-alias-label-secondary); text-transform: uppercase; white-space: nowrap; }
 .pr-section-hint { font-size: 10px; color: var(--dsw-alias-label-secondary); opacity: .75; white-space: nowrap; }
+.pr-section-head .pr-link { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.pr-stage-note { font-size: 10px; line-height: 1.3; color: var(--dsw-alias-label-secondary); opacity: .85; text-align: right; }
 .pr-rule { flex: 1; height: 1px; background: linear-gradient(90deg, var(--dsw-alias-border-l1), transparent); margin-bottom: 2px; }
 
 /* ------------------------------------------------------------ composers */

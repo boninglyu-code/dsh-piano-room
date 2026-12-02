@@ -110,7 +110,7 @@ function walk(node, path) {
   if (node && node.$$invalid) return;
   const { type, props, children } = node;
   if (props && typeof props.className === 'string') classes.push(props.className);
-  elements.push({ type, props: props || {} });
+  elements.push({ type, props: props || {}, children });
   if (typeof type === 'function') {
     const name = type.name || 'anon';
     const ctx = contextFor(path + '/' + name);
@@ -203,6 +203,7 @@ define('Audio', FakeAudio);
 const sample = [
   { id: 1, name: '肖邦夜曲 Op.9 No.2', artist: 'A', album: 'B', cover: '', duration: 241000, fee: 0, composer: '肖邦' },
   { id: 2, name: '德彪西 月光', artist: 'C', album: 'D', cover: '', duration: 297000, fee: 8, composer: '德彪西' },
+  { id: 3, name: '会员限定练习曲', artist: 'E', album: 'F', cover: '', duration: 180000, fee: 1, composer: '肖邦' },
 ];
 const fetchLog = [];
 define('fetch', (url) => {
@@ -236,6 +237,18 @@ async function check(label, fn) {
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const src = readFileSync(FILE, 'utf8');
+// Seed a previous session so the mount test also covers queue restoration.
+localStorage.setItem(
+  'dsh-piano-room/v1',
+  JSON.stringify({
+    volume: 0.5,
+    mode: 'list',
+    favorites: [],
+    plays: {},
+    queue: [{ id: 9, name: 'Restored Nocturne', artist: 'X', album: '', cover: '', duration: 1000, fee: 0 }],
+    index: 0,
+  }),
+);
 await check('load script', () => {
   new vm.Script(src, { filename: FILE }).runInThisContext();
   if (!mod || !mod.apply) throw new Error('module did not register');
@@ -276,6 +289,16 @@ await check('mount workspace', () => {
 
 await wait(60);
 
+await check('restored queue comes back paused', () => {
+  const title = find((props) => props.className === 'pr-stage-title');
+  if (!title) throw new Error('no stage title');
+  const text = (title.children || []).map((child) => (typeof child === 'object' ? '' : String(child))).join(' ').trim();
+  const started = audioLog.filter((entry) => entry.indexOf('play ') === 0).length;
+  console.log('   restored=' + text + ' audioStarts=' + started);
+  if (text.indexOf('Restored Nocturne') < 0) throw new Error('saved queue was not restored');
+  if (started) throw new Error('restore must not autoplay');
+});
+
 await check('search fetches and lists rows', async () => {
   const input = find((props) => props.placeholder && props.onChange);
   if (!input) throw new Error('no search input');
@@ -285,6 +308,20 @@ await check('search fetches and lists rows', async () => {
   console.log('   fetches=' + fetchLog.length + ' rowNodes=' + rows);
   if (!fetchLog.some((url) => url.indexOf('/piano-room/search') >= 0)) throw new Error('search never fetched');
   if (rows < 3) throw new Error('no rows rendered');
+});
+
+await check('members-only track is refused, not auto-skipped', async () => {
+  const before = audioLog.length;
+  const vipRow = find((props) => props.track && props.track.fee === 1 && props.onPlay);
+  if (!vipRow) throw new Error('no members-only row in fixtures');
+  const id = vipRow.props.track.id;
+  vipRow.props.onPlay(vipRow.props.track);
+  await wait(500);
+  const attempted = audioLog.slice(before).some((entry) => entry.indexOf('/audio?id=' + id) >= 0);
+  const note = find((props) => props.className === 'pr-stage-note');
+  console.log('   attempted=' + attempted + ' note=' + (note ? 'yes' : 'no'));
+  if (attempted) throw new Error('members-only track was requested from the proxy');
+  if (!note) throw new Error('no members-only explanation rendered');
 });
 
 await check('open a composer', async () => {
