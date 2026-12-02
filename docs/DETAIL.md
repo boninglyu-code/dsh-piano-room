@@ -1,0 +1,66 @@
+# dsh-piano-room 设计细节
+
+## 为什么是「侧栏图标 + 主区面板」
+
+DSH 的插件 UI 只有两个公开落点：`sidebar.panellist`（侧栏里的图标/条目）与 `main`（主区面板，按 key 与图标联动）。日历看板用的就是这套。这里沿用同一套契约：
+
+```js
+ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
+  { name: 'sidebar.panellist', id: 'piano-room', order: 24, label: () => t('panelTitle') },
+  SidebarIcon,
+));
+ctx.slots.inject('main', () => ctx.slots.register(
+  { name: 'main', key: 'piano-room' },
+  PianoRoomMain,
+));
+```
+
+`id` 与 `key` 同名，点击侧栏图标即把主区切到钢琴厅。面板里是紧凑的曲库列 + 350px 的「正在播放」舞台，宽屏双列、窄屏单列（`@media (max-width: 1080px/820px)`）。
+
+## 播放为什么放在模块作用域
+
+组件挂载/卸载是常态（切面板、改窗口尺寸都会触发重渲染）。如果 `<audio>` 挂在组件里，一切走就断声。所以：
+
+- `state`（queue / index / playing / time / volume / mode / favorites / plays）是模块级单例；
+- `ensureAudio()` 惰性创建唯一一个 `Audio` 实例，监听 `timeupdate / durationchange / waiting / ended / error`；
+- 订阅用 `listeners: Set<fn>` + `snapshot()`，组件通过 `useSyncExternalStore` 的等价实现（`usePlayer`）订阅；
+- `recordPlay(track)` 写播放次数，`persist()` 用 `localStorage` 的 `dsh-piano-room/v1` 存音量、循环模式、收藏、播放次数。
+
+注意 `state.plays` / `state.favorites` 都做**不可变替换**（新对象、新 Map），否则 `useMemo([snap.plays])` 不会重算——排行会一直卡在旧值。
+
+## 音源与代理
+
+浏览器拿不到 `music.163.com` 的 CORS 头，直连必然失败；CDN 签名地址约 10 分钟过期，也不该写进客户端。所以 Host 侧做三件事：
+
+1. **归一化**：`cloudsearch/pc` 与 `artist/top/song` 的返回都映射成同一个 `{id,name,artist,album,cover,duration,fee}` 结构，客户端不关心上游字段。
+2. **缓存**：搜索结果 10 分钟（上限 120 条），解析后的 CDN 地址 6 分钟（上限 120 条），避免每次切面板都打上游。
+3. **音频代理**：`/piano-room/audio?id=` 用 `redirect: 'manual'` 手动跟随最多 5 跳，确认 `content-type` 是 `audio/*` 才认；随后按客户端 `Range` 头二次请求并透传 `206 / content-range / accept-ranges`，这样 `<audio>` 可以拖动进度。会员曲会重定向到 404 的 HTML 页，代理返回 502，客户端据此跳过。
+
+## 数据是构建期快照
+
+首屏不能依赖搜索接口的稳定性，所以热门作曲家（13 位，含 artistId 与头像）与「名曲榜」（21 首）是构建期写进 `client.js` 的常量 `COMPOSERS` / `CURATED`。生成流程：
+
+- `tools/collect-v2.mjs`：按中英文关键词搜索 → 取候选 → 用 `Range: bytes=0-2047` 探测是否真能出声（`206 + audio/* + 字节数 ≥ 1024`）→ 成功才落盘 `tools/catalog.json`；可续跑，遇 406 退避。
+- `tools/inject-data.mjs`：去重、剔除不合格条目（小提琴版《匈牙利舞曲》、哄睡版《小夜曲》），按固定顺序生成两个常量并替换 client.js 里的占位注释。
+
+`fee` 语义：`0` 免费、`8` 标准音质可播、`1` 会员曲（不可播，界面标 VIP 徽章）。
+
+## 排行榜
+
+`buildRanking(plays, n)` 把 `plays`（`{id: {count, last, track}}`）按 `count` 降序取前 n，未播过时退回 `CURATED.slice(0, 8)` 并标注为「编辑精选」。这样空状态下首页不空，播过之后自动变成「你的排行」。
+
+## 测试
+
+`tools/smoke.mjs` 是一个手写迷你 React：
+
+- 按**组件实例路径**分配 hook 队列（因此条件渲染的子组件能像真 React 一样各持状态）；
+- 桩掉 `document / localStorage / navigator / fetch / Audio`；
+- 依次验证：图标与工作台挂载 → 输入搜索词后真的发出 `/piano-room/search` 且渲染出列表 → 打开作曲家触达 `/piano-room/composer` 并渲染详情 → 点曲目后 `Audio.src` 指向 `/piano-room/audio?id=…` 并 `play()` → 队列面板可展开 → 无 effect 报错。
+
+它不能替代肉眼验收（配色、间距、真实出声），但能挡住 `ReferenceError`、hook 顺序错乱、空数据崩树这类致命问题。
+
+## 扩展点
+
+- 想加「作曲家全部作品」：`/piano-room/composer` 已支持 `limit`，前端把 `limit=30` 提到 50 即可。
+- 想换成 public-domain 音源（IMSLP 等）：只改 `index.js` 的 `resolveAudio/normalizeCloudSong`，客户端不动。
+- 想做歌单：`state.queue` 已经是数组，加一个 `savedLists` 键进 `localStorage` 即可。

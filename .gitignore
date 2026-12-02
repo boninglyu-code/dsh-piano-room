@@ -1,0 +1,18 @@
+# dependencies
+node_modules/
+
+# dev scratch
+tools/*.log
+tools/*.out.json
+tools/*.out.json.txt
+tools/awesome-readme.md
+tools/contributing.md
+tools/example-entry.yml
+tools/net-probe*.mjs
+tools/gh-*.mjs
+
+# editors / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
