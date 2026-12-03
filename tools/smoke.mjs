@@ -318,8 +318,8 @@ await check('members-only track is refused, not auto-skipped', async () => {
   vipRow.props.onPlay(vipRow.props.track);
   await wait(500);
   const attempted = audioLog.slice(before).some((entry) => entry.indexOf('/audio?id=' + id) >= 0);
-  const note = find((props) => props.className === 'pr-stage-note');
-  console.log('   attempted=' + attempted + ' note=' + (note ? 'yes' : 'no'));
+  const note = find((props) => props.className === 'pr-vip-actions');
+  console.log('   attempted=' + attempted + ' vipActions=' + (note ? 'yes' : 'no'));
   if (attempted) throw new Error('members-only track was requested from the proxy');
   if (!note) throw new Error('no members-only explanation rendered');
 });

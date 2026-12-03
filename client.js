@@ -12,7 +12,7 @@
   'use strict';
 
   /** Reported to the host on apply(), so a page running a stale bundle is detectable. */
-  const BUILD = '1.1.4';
+  const BUILD = '1.1.5';
 
   window.__ModuleLoader__.load({
     id: 'dsh-piano-room',
@@ -134,6 +134,15 @@
           vipOnly: '会员曲目，这里暂时播不了，换一首吧',
           playAll: '播放全部',
           clearQueue: '清空队列',
+          vipTitle: '这首要会员',
+          vipNote: '网易云的会员曲不对外开放音频，登录也拿不到。可以试试别的版本，或去官方播放。',
+          findFree: '找一个能播的版本',
+          freeFound: '换成了同曲的可播版本',
+          freeNone: '没找到可播的版本',
+          openNetease: '在网易云打开',
+          openQQ: '在 QQ 音乐搜',
+          seconds: '{n} 秒',
+          shortcutHint: '空格 播放/暂停',
         },
         en: {
           title: 'Piano Salon',
@@ -194,6 +203,15 @@
           vipOnly: 'Members-only track — pick another one',
           playAll: 'Play all',
           clearQueue: 'Clear queue',
+          vipTitle: 'This one needs a membership',
+          vipNote: 'NetEase keeps member-only audio behind its own app. Try another rendition, or listen in the official player.',
+          findFree: 'Find a playable version',
+          freeFound: 'Switched to a playable rendition',
+          freeNone: 'No playable version found',
+          openNetease: 'Open on NetEase',
+          openQQ: 'Search QQ Music',
+          seconds: '{n}s',
+          shortcutHint: 'Space to play / pause',
         },
       };
 
@@ -636,6 +654,73 @@
           if (index < 0 || index >= state.queue.length) return;
           state.index = index;
           startCurrent();
+        },
+        async findFreeVersion() {
+          const track = state.queue[state.index];
+          if (!track) return;
+          const query = String(track.name || '')
+            .replace(/[（(].*?[)）]/g, ' ')
+            .split(/[:：\-–—]/)[0]
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (!query) return;
+          state.loading = true;
+          notify(translate(uiLang, 'searching'));
+          emit();
+          try {
+            const response = await fetch('/piano-room/search?q=' + encodeURIComponent(query) + '&limit=20', {
+              headers: { accept: 'application/json' },
+            });
+            if (!response.ok) throw new Error('search ' + response.status);
+            const payload = await response.json();
+            const found = (payload.songs || []).filter(
+              (item) => item && item.id !== track.id && item.fee !== 1 && item.cover,
+            );
+            if (!found.length) {
+              state.loading = false;
+              notify(translate(uiLang, 'freeNone'));
+              emit();
+              return;
+            }
+            const pick = found[0];
+            state.queue[state.index] = Object.assign({}, track, {
+              id: pick.id,
+              name: pick.name,
+              artist: pick.artist,
+              album: pick.album,
+              cover: pick.cover,
+              duration: pick.duration,
+              fee: pick.fee,
+            });
+            state.loading = false;
+            startCurrent();
+            notify(translate(uiLang, 'freeFound'));
+          } catch (error) {
+            state.loading = false;
+            notify(translate(uiLang, 'searchFailed'));
+            emit();
+          }
+        },
+        openNetease() {
+          const track = state.queue[state.index];
+          if (!track) return;
+          const url = 'https://music.163.com/song?id=' + encodeURIComponent(String(track.id));
+          try {
+            window.open(url, '_blank', 'noopener,noreferrer');
+          } catch (error) {
+            /* popup blocked inside the shell; nothing to do */
+          }
+        },
+        searchQQ() {
+          const track = state.queue[state.index];
+          if (!track) return;
+          const query = String(track.name || '').replace(/[（(].*?[)）]/g, ' ').trim();
+          const url = 'https://y.qq.com/n/ryqq/search?w=' + encodeURIComponent(query);
+          try {
+            window.open(url, '_blank', 'noopener,noreferrer');
+          } catch (error) {
+            /* ignore */
+          }
         },
         seek(seconds) {
           const element = ensureAudio();
@@ -1460,6 +1545,9 @@
 
         const searchActive = String(query).trim().length > 0;
 
+        const upcoming = snap.queue.slice(snap.index + 1, snap.index + 6);
+        const upcomingTotal = upcoming.reduce((sum, item) => sum + seconds(item), 0);
+
         return h(
           'div',
           { className: 'pr-root pr-ws' + (themeClass(ctx) || '') },
@@ -1602,24 +1690,37 @@
                   'div',
                   { className: 'pr-stage-queue-head' },
                   h('span', { className: 'pr-section-title' }, t('upNext')),
+                  upcoming.length ? h('span', { className: 'pr-queue-meta' }, String(upcoming.length) + ' · ' + formatTime(upcomingTotal)) : null,
                   h('span', { style: { flex: 1 } }),
                   h('button', { type: 'button', className: 'pr-link', onClick: () => setQueueOpen(true) }, t('queue')),
                 ),
-                snap.queue.length
+                upcoming.length
                   ? h(
                       'div',
                       { className: 'pr-stage-queue-list' },
-                      snap.queue.slice(snap.index + 1, snap.index + 6).map((track, offset) =>
+                      upcoming.map((track, offset) =>
                         h(
                           'button',
                           {
                             key: String(track.id) + '-' + offset,
                             type: 'button',
                             className: 'pr-next-row',
+                            title: track.name,
                             onClick: () => actions.jumpTo(snap.index + 1 + offset),
                           },
-                          h('span', { className: 'pr-next-index' }, String(offset + 1).padStart(2, '0')),
-                          h('span', { className: 'pr-next-title' }, track.name),
+                          h(
+                            'span',
+                            { className: 'pr-next-art' },
+                            h(Cover, { src: track.cover, size: 34, radius: 8 }),
+                            h('span', { className: 'pr-next-play' }, h(Icon.play, { size: 12 })),
+                          ),
+                          h(
+                            'span',
+                            { className: 'pr-next-body' },
+                            h('span', { className: 'pr-next-title' }, track.name),
+                            h('span', { className: 'pr-next-sub' }, track.artist || track.composer || ''),
+                          ),
+                          track.fee === 1 ? h('span', { className: 'pr-mini-badge' }, t('vip')) : null,
                           h('span', { className: 'pr-next-dur' }, formatTime(seconds(track))),
                         ),
                       ),
@@ -1698,12 +1799,30 @@
             'div',
             { className: 'pr-stage-foot' },
             h(VolumeControl, { volume: snap.volume, muted: snap.muted, onVolume: actions.setVolume, onMute: actions.toggleMute, lang, full: true }),
-            snap.error === 'vip'
-              ? h('span', { className: 'pr-stage-note' }, translate(lang, 'vipOnly'))
-              : snap.error
-                ? h('button', { type: 'button', className: 'pr-link', onClick: () => actions.jumpTo(snap.index) }, translate(lang, 'retryStream'))
-                : null,
+            snap.error && snap.error !== 'vip'
+              ? h('button', { type: 'button', className: 'pr-link', onClick: () => actions.jumpTo(snap.index) }, translate(lang, 'retryStream'))
+              : null,
           ),
+          snap.error === 'vip'
+            ? h(
+                'div',
+                { className: 'pr-vip' },
+                h(
+                  'div',
+                  { className: 'pr-vip-top' },
+                  h('span', { className: 'pr-vip-badge' }, translate(lang, 'vip')),
+                  h('span', { className: 'pr-vip-title' }, translate(lang, 'vipTitle')),
+                ),
+                h('p', { className: 'pr-vip-note' }, translate(lang, 'vipNote')),
+                h(
+                  'div',
+                  { className: 'pr-vip-actions' },
+                  h('button', { type: 'button', className: 'pr-chip is-gold', onClick: () => actions.findFreeVersion() }, translate(lang, 'findFree')),
+                  h('button', { type: 'button', className: 'pr-chip', onClick: () => actions.openNetease() }, translate(lang, 'openNetease')),
+                  h('button', { type: 'button', className: 'pr-chip', onClick: () => actions.searchQQ() }, translate(lang, 'openQQ')),
+                ),
+              )
+            : null,
         );
       }
 
@@ -1772,7 +1891,7 @@
 .pr-section-title { font-size: 11px; letter-spacing: .14em; color: var(--dsw-alias-label-secondary); text-transform: uppercase; white-space: nowrap; }
 .pr-section-hint { font-size: 10px; color: var(--dsw-alias-label-secondary); opacity: .75; white-space: nowrap; }
 .pr-section-head .pr-link { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
-.pr-stage-note { font-size: 10px; line-height: 1.3; color: var(--dsw-alias-label-secondary); opacity: .85; text-align: right; }
+
 .pr-rule { flex: 1; height: 1px; background: linear-gradient(90deg, var(--dsw-alias-border-l1), transparent); margin-bottom: 2px; }
 
 /* ------------------------------------------------------------ composers */
@@ -1978,14 +2097,60 @@
 .pr-stage-times { display: flex; justify-content: space-between; font-size: 10px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; margin-top: 2px; }
 .pr-stage-controls { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; gap: 4px; }
 .pr-stage-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l1); }
-.pr-stage-queue { border-radius: 14px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); padding: 12px 14px; }
-.pr-stage-queue-head { display: flex; align-items: center; gap: 8px; }
-.pr-stage-queue-list { display: flex; flex-direction: column; gap: 1px; margin-top: 8px; }
-.pr-next-row { display: flex; align-items: center; gap: 8px; padding: 5px 4px; border-radius: 7px; text-align: left; }
-.pr-next-row:hover { background: var(--dsw-alias-bg-layer-2); }
-.pr-next-index { font-size: 9.5px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
-.pr-next-title { flex: 1; min-width: 0; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pr-next-dur { font-size: 10px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
+.pr-stage-queue {
+  border-radius: 16px; padding: 14px 14px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  background:
+    linear-gradient(180deg, var(--pr-gold-soft), transparent 46%),
+    var(--dsw-alias-bg-layer-1);
+}
+.pr-stage-queue-head { display: flex; align-items: baseline; gap: 8px; }
+.pr-queue-meta { font-size: 10px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; opacity: .8; }
+.pr-stage-queue-list { display: flex; flex-direction: column; margin-top: 10px; }
+.pr-next-row {
+  display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 4px;
+  border-radius: 10px; text-align: left; transition: background .14s ease;
+}
+.pr-next-row + .pr-next-row { box-shadow: inset 0 1px 0 var(--dsw-alias-border-l1); }
+.pr-next-row:hover, .pr-next-row:focus-visible { background: var(--dsw-alias-bg-layer-2); box-shadow: none; }
+.pr-next-art { position: relative; flex: 0 0 auto; width: 34px; height: 34px; border-radius: 8px; overflow: hidden; }
+.pr-next-art > span { display: block; }
+.pr-next-play {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  color: #1b1815; background: rgba(232, 223, 204, .82);
+  opacity: 0; transition: opacity .14s ease;
+}
+.pr-next-row:hover .pr-next-play, .pr-next-row:focus-visible .pr-next-play { opacity: 1; }
+.pr-next-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pr-next-title { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pr-next-sub { font-size: 10px; color: var(--dsw-alias-label-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .85; }
+.pr-next-dur { font-size: 10px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+.pr-mini-badge { font-size: 8px; letter-spacing: .06em; padding: 1px 3px; border-radius: 4px; border: 1px solid var(--pr-gold-line); color: var(--pr-gold); flex: 0 0 auto; }
+
+/* members-only helper */
+.pr-vip {
+  margin-top: 12px; padding: 12px 13px 13px; border-radius: 14px;
+  border: 1px solid var(--pr-gold-line);
+  background: linear-gradient(180deg, var(--pr-gold-soft), transparent 80%);
+}
+.pr-vip-top { display: flex; align-items: center; gap: 7px; }
+.pr-vip-badge {
+  font-size: 8px; letter-spacing: .08em; padding: 1.5px 5px; border-radius: 5px;
+  color: #1b1815; background: var(--pr-gold); font-weight: 700;
+}
+.pr-vip-title { font-size: 12px; font-weight: 600; }
+.pr-vip-note { margin: 7px 0 0; font-size: 10.5px; line-height: 1.55; color: var(--dsw-alias-label-secondary); }
+.pr-vip-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.pr-chip {
+  font-size: 10.5px; padding: 4px 9px; border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  transition: border-color .14s ease, color .14s ease, background .14s ease;
+}
+.pr-chip:hover { border-color: var(--pr-gold-line); color: var(--pr-gold); }
+.pr-chip.is-gold { border-color: var(--pr-gold-line); color: var(--pr-gold); background: var(--pr-gold-soft); }
+.pr-chip.is-gold:hover { background: var(--pr-gold); color: #1b1815; }
 
 @media (max-width: 1080px) {
   .pr-ws-body { grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; }
