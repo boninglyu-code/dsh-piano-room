@@ -1076,7 +1076,7 @@
             h(
               'span',
               { className: 'pr-row-sub' },
-              track.artist || track.composer || '',
+              h('span', { className: 'pr-row-artist' }, track.artist || track.composer || ''),
               plays ? h('span', { className: 'pr-dot' }, '·') : null,
               plays ? h('span', null, translate(props.lang, 'plays', { n: plays })) : null,
             ),
@@ -1788,7 +1788,7 @@
 
 /* ----------------------------------------------------------------- rows */
 .pr-list { display: flex; flex-direction: column; gap: 1px; }
-.pr-row { display: flex; align-items: center; gap: 9px; padding: 6px 6px; border-radius: 9px; transition: background .15s ease; position: relative; }
+.pr-row { display: flex; align-items: center; gap: 9px; padding: 6px 6px; border-radius: 9px; transition: background .15s ease; position: relative; min-width: 0; overflow: hidden; }
 .pr-row:hover { background: var(--dsw-alias-bg-layer-2); }
 .pr-row.is-active { background: var(--pr-gold-soft); }
 .pr-row.is-active::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--pr-gold); }
@@ -1804,7 +1804,8 @@
 .pr-row.is-active .pr-row-cover-mask { opacity: 1; background: rgba(10, 10, 12, .42); }
 .pr-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left; }
 .pr-row-title { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pr-row-sub { font-size: 10.5px; color: var(--dsw-alias-label-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 4px; }
+.pr-row-sub { font-size: 10.5px; color: var(--dsw-alias-label-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 4px; min-width: 0; }
+    .pr-row-artist { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pr-row.is-active .pr-row-title { color: var(--pr-gold); }
 .pr-dot { opacity: .5; }
 .pr-row-dur { font-size: 10.5px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; opacity: .8; flex: 0 0 auto; }
@@ -1938,8 +1939,8 @@
 .pr-ws-head .pr-mark.is-large { width: 38px; height: 38px; border-radius: 11px; }
 .pr-ws-search { flex: 1; max-width: 460px; margin-left: 18px; }
 .pr-ws-source { margin-left: auto; font-size: 10px; color: var(--dsw-alias-label-secondary); opacity: .7; white-space: nowrap; }
-.pr-ws-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.35fr) 350px; gap: 26px; padding: 18px 26px 26px; overflow-y: auto; }
-.pr-ws-library { min-width: 0; }
+.pr-ws-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.35fr) 350px; gap: 26px; padding: 18px 26px 26px; overflow-y: auto; overflow-x: hidden; }
+.pr-ws-library { min-width: 0; overflow: hidden; }
 .pr-ws-list { display: flex; flex-direction: column; gap: 1px; }
 .pr-ws-composers { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; }
 .pr-ws-composers .pr-portrait { width: 66px; height: 66px; }
@@ -1949,6 +1950,12 @@
 .pr-ws-detail-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; flex-wrap: wrap; }
 
 .pr-stage { position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; gap: 14px; }
+
+@media (max-width: 1180px) {
+  .pr-ws-body { grid-template-columns: minmax(0, 1fr); }
+  .pr-stage { position: static; }
+  .pr-ws-columns { grid-template-columns: 1fr; }
+}
 .pr-stage-card {
   border-radius: 18px; padding: 18px;
   background:
