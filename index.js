@@ -22,6 +22,9 @@ const JSON_TTL_MS = 10 * 60 * 1000;
 const AUDIO_TTL_MS = 6 * 60 * 1000;
 const CACHE_MAX = 120;
 
+/** Beacons posted by a live panel, newest last: proves which client build a page is running. */
+const clientPings = [];
+
 /** @type {Map<string, { at: number, value: unknown }>} */
 const jsonCache = new Map();
 /** @type {Map<string, { at: number, url: string }>} */
@@ -128,6 +131,7 @@ export function apply(ctx) {
             source: 'music.163.com public web api',
             searchCache: jsonCache.size,
             audioCache: audioCache.size,
+            clientBuilds: clientPings.map((ping) => `${ping.build}@${ping.at}`),
           });
         },
       }),
@@ -167,6 +171,25 @@ export function apply(ctx) {
         },
       }),
     'piano-room boot diagnostic',
+  );
+
+  ctx.effect(
+    () =>
+      webServer.register({
+        kind: 'exact',
+        path: '/piano-room/ping',
+        handler: async (req, res) => {
+          const url = new URL(req.url || '/', 'http://127.0.0.1');
+          clientPings.push({
+            build: String(url.searchParams.get('build') || ''),
+            mode: String(url.searchParams.get('mode') || ''),
+            at: new Date().toISOString(),
+          });
+          if (clientPings.length > 12) clientPings.splice(0, clientPings.length - 12);
+          sendJson(res, 200, { ok: true });
+        },
+      }),
+    'piano-room client beacon',
   );
 }
 

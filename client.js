@@ -11,6 +11,9 @@
 (function () {
   'use strict';
 
+  /** Reported to the host on apply(), so a page running a stale bundle is detectable. */
+  const BUILD = '1.1.4';
+
   window.__ModuleLoader__.load({
     id: 'dsh-piano-room',
     factory(require) {
@@ -1998,8 +2001,12 @@
       let stylesReady = false;
 
       function ensureStyles() {
-        if (stylesReady || typeof document === 'undefined') return;
-        if (document.getElementById('dsh-piano-room-styles')) {
+        if (typeof document === 'undefined') return;
+        const existing = document.getElementById('dsh-piano-room-styles');
+        // A hot-replaced module runs apply() again while the old <style> is still
+        // in <head>; rewriting it keeps CSS edits live without a page reload.
+        if (existing) {
+          if (existing.textContent !== CSS) existing.textContent = CSS;
           stylesReady = true;
           return;
         }
@@ -2041,6 +2048,18 @@
         inject: ['slots'],
         apply(ctx) {
           ensureStyles();
+
+          // Tells the host which client build this page is really running, so a
+          // stale bundle can be told apart from a broken one.
+          try {
+            window.fetch('/piano-room/ping?build=' + encodeURIComponent(BUILD), {
+              method: 'GET',
+              cache: 'no-store',
+              keepalive: true,
+            }).catch(function () {});
+          } catch (error) {
+            /* the beacon must never break the panel */
+          }
 
           ctx.slots.inject('sidebar.panellist', function () {
             return ctx.slots.register(
