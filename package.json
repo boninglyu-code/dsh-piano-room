@@ -1,6 +1,6 @@
 {
   "name": "dsh-piano-room",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "type": "module",
   "description": "A classical piano salon in the DSH sidebar: search and stream piano repertoire, browse 13 composers, keep a local play ranking and favourites.",
   "exports": {

@@ -225,6 +225,22 @@ define('window', new Proxy(globalThis, {
   set: (target, key, value) => Reflect.set(target, key, value),
 }));
 
+/* keyboard + location stubs: the panel wires Ctrl+R to location.reload() */
+const keyListeners = [];
+let reloads = 0;
+globalThis.addEventListener = (type, fn) => {
+  if (type === 'keydown') keyListeners.push(fn);
+};
+globalThis.removeEventListener = (type, fn) => {
+  const at = keyListeners.indexOf(fn);
+  if (at >= 0) keyListeners.splice(at, 1);
+};
+globalThis.location = {
+  reload() {
+    reloads += 1;
+  },
+};
+
 /* --------------------------------------------------------------- run */
 let failures = 0;
 async function check(label, fn) {
@@ -358,6 +374,15 @@ await check('queue sheet opens', async () => {
   const sheet = find((props) => props.className === 'pr-sheet');
   console.log('   links=' + links.length + ' sheet=' + (sheet ? 'yes' : 'no'));
   if (!sheet) throw new Error('queue sheet not rendered');
+});
+
+await check('ctrl+r forces a page reload', async () => {
+  const before = reloads;
+  if (!keyListeners.length) throw new Error('no keydown listener registered');
+  keyListeners.slice().forEach((fn) => fn({ ctrlKey: true, metaKey: false, altKey: false, key: 'r', preventDefault() {} }));
+  await wait(60);
+  console.log('   reloads=' + reloads);
+  if (reloads === before) throw new Error('Ctrl+R did not trigger a reload');
 });
 
 await check('no effect errors', () => {

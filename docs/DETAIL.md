@@ -28,6 +28,17 @@ ctx.slots.inject('main', () => ctx.slots.register(
 
 注意 `state.plays` / `state.favorites` 都做**不可变替换**（新对象、新 Map），否则 `useMemo([snap.plays])` 不会重算——排行会一直卡在旧值。
 
+## 刷新与版本提示
+
+面板右上角的 `vX.Y.Z` 胶囊是「页面正在跑的客户端构建」。挂载时它会请求 `/piano-room/build`（宿主读 `package.json` 的 `version`），两者不一致就把胶囊点亮成金色「有新版本」，点一下 `location.reload()`。
+
+这样做的原因：客户端 bundle 是组合后由 `__DSH_BOOT__` 一次性加载的，改文件只会让**下一次**加载生效；正在运行的页面一直用内存里的旧代码。之前排查布局问题时，用户按 Ctrl+R 完全没反应（桌面外壳没给这个快捷键接任何动作），只能靠人肉强刷。现在：
+
+- 面板里 `Ctrl+R` 走自己的 keydown 监听（capture + `preventDefault`）→ `location.reload()`；
+- 或者点胶囊；
+- 两者都不需要重启应用。
+
+版本号在 `package.json` 与 `client.js` 的 `const BUILD` 两处，发布时一起改（`tools/check-bundle.mjs` 会核对线上 bundle 里的 BUILD）。
 ## 会员曲为什么「拒绝」而不是「跳过」
 
 `startCurrent()` 在发请求前先看 `track.fee === 1`：直接置 `error = 'vip'`、弹一条提示、不碰 `<audio>`。

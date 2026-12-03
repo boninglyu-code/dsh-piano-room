@@ -12,7 +12,7 @@
   'use strict';
 
   /** Reported to the host on apply(), so a page running a stale bundle is detectable. */
-  const BUILD = '1.1.5';
+  const BUILD = '1.1.6';
 
   window.__ModuleLoader__.load({
     id: 'dsh-piano-room',
@@ -143,6 +143,8 @@
           openQQ: '在 QQ 音乐搜',
           seconds: '{n} 秒',
           shortcutHint: '空格 播放/暂停',
+          refresh: '强制刷新页面（Ctrl+R）',
+          updateAvailable: '有新版本，点击刷新',
         },
         en: {
           title: 'Piano Salon',
@@ -212,6 +214,8 @@
           openQQ: 'Search QQ Music',
           seconds: '{n}s',
           shortcutHint: 'Space to play / pause',
+          refresh: 'Force reload (Ctrl+R)',
+          updateAvailable: 'New version — click to reload',
         },
       };
 
@@ -412,6 +416,14 @@
           state.notice = '';
           emit();
         }, 3200);
+      }
+
+      function refreshPage() {
+        try {
+          window.location.reload();
+        } catch (error) {
+          /* nothing sensible to do if the shell blocks it */
+        }
       }
 
       function handleStreamError() {
@@ -985,6 +997,10 @@
           h('rect', { key: 4, x: 10.9, y: 4.7, width: 2.2, height: 4.6, rx: 0.5, fill: 'currentColor', stroke: 'none' }),
           h('rect', { key: 5, x: 15.2, y: 4.7, width: 2.2, height: 4.6, rx: 0.5, fill: 'currentColor', stroke: 'none' }),
         ]),
+        refresh: (p) => svg(p, [
+          h('path', { key: 1, d: 'M19.5 12a7.5 7.5 0 1 1-2.4-5.5' }),
+          h('path', { key: 2, d: 'M19.8 4.6v4.2h-4.2' }),
+        ]),
       };
 
       /* ----------------------------------------------------------- helpers */
@@ -1532,10 +1548,36 @@
         const [composer, setComposer] = useState(null);
         const [queueOpen, setQueueOpen] = useState(false);
         const [searchResult, retrySearch] = useSearch(query);
+        const [latestVersion, setLatestVersion] = useState('');
+        const updateAvailable = Boolean(latestVersion) && latestVersion !== BUILD;
         const t = (key, vars) => translate(lang, key, vars);
 
         useEffect(() => {
           bindMediaHandlers();
+        }, []);
+
+        useEffect(() => {
+          let alive = true;
+          fetch('/piano-room/build', { headers: { accept: 'application/json' } })
+            .then((response) => (response.ok ? response.json() : null))
+            .then((payload) => {
+              if (alive && payload && payload.version) setLatestVersion(String(payload.version));
+            })
+            .catch(() => {});
+          return () => {
+            alive = false;
+          };
+        }, []);
+
+        useEffect(() => {
+          const onKey = (event) => {
+            if ((event.ctrlKey || event.metaKey) && !event.altKey && String(event.key || '').toLowerCase() === 'r') {
+              event.preventDefault();
+              refreshPage();
+            }
+          };
+          window.addEventListener('keydown', onKey, true);
+          return () => window.removeEventListener('keydown', onKey, true);
         }, []);
 
         const favorites = useMemo(() => Array.from(snap.favorites.values()), [snap.favorites]);
@@ -1562,7 +1604,22 @@
               h('span', { className: 'pr-brand-tag' }, t('tagline')),
             ),
             h('div', { className: 'pr-ws-search' }, h(SearchBar, { value: query, lang, onChange: (value) => { setQuery(value); if (value) setComposer(null); }, large: true })),
-            h('span', { className: 'pr-ws-source' }, t('source')),
+            h(
+              'div',
+              { className: 'pr-ws-tools' },
+              h('span', { className: 'pr-ws-source' }, t('source')),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'pr-refresh' + (updateAvailable ? ' is-new' : ''),
+                  title: updateAvailable ? t('updateAvailable') : t('refresh'),
+                  onClick: () => refreshPage(),
+                },
+                h(Icon.refresh, { size: 11 }),
+                h('span', null, 'v' + (updateAvailable ? latestVersion : BUILD)),
+              ),
+            ),
           ),
           h(
             'div',
@@ -2060,7 +2117,19 @@
 .pr-ws-head { display: flex; align-items: center; gap: 12px; padding: 16px 26px; border-bottom: 1px solid var(--dsw-alias-border-l1); background: linear-gradient(180deg, rgba(200, 161, 92, .05), transparent); }
 .pr-ws-head .pr-mark.is-large { width: 38px; height: 38px; border-radius: 11px; }
 .pr-ws-search { flex: 1; max-width: 460px; margin-left: 18px; }
-.pr-ws-source { margin-left: auto; font-size: 10px; color: var(--dsw-alias-label-secondary); opacity: .7; white-space: nowrap; }
+.pr-ws-tools { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.pr-ws-source { font-size: 10px; color: var(--dsw-alias-label-secondary); opacity: .7; white-space: nowrap; }
+.pr-refresh {
+  display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto;
+  font-size: 10px; padding: 3px 7px 3px 6px; border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums; transition: color .14s ease, border-color .14s ease, background .14s ease;
+}
+.pr-refresh:hover { color: var(--pr-gold); border-color: var(--pr-gold-line); }
+.pr-refresh:hover svg { transform: rotate(40deg); }
+.pr-refresh svg { transition: transform .3s ease; }
+.pr-refresh.is-new { color: #1b1815; background: var(--pr-gold); border-color: var(--pr-gold); font-weight: 600; }
+.pr-refresh.is-new:hover { color: #1b1815; filter: brightness(1.06); }
 .pr-ws-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.35fr) 350px; gap: 26px; padding: 18px 26px 26px; overflow-y: auto; overflow-x: hidden; }
 .pr-ws-library { min-width: 0; overflow: hidden; }
 .pr-ws-list { display: flex; flex-direction: column; gap: 1px; }

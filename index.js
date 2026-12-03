@@ -7,6 +7,9 @@
  * (Range requests included, so the player can seek).
  */
 import { Readable } from 'node:stream';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const ROUTE_SEARCH = '/piano-room/search';
 const ROUTE_COMPOSER = '/piano-room/composer';
@@ -191,9 +194,35 @@ export function apply(ctx) {
       }),
     'piano-room client beacon',
   );
+
+  // Lets the panel notice that the package on disk moved on (edited files are
+  // picked up by the loader, but a running page keeps its old bundle) and offer
+  // a one-click reload instead of asking the user to remember Ctrl+Shift+R.
+  ctx.effect(
+    () =>
+      webServer.register({
+        kind: 'exact',
+        path: '/piano-room/build',
+        handler: async (req, res) => {
+          sendJson(res, 200, { ok: true, version: readPackageVersion() });
+        },
+      }),
+    'piano-room build version',
+  );
 }
 
 /* ------------------------------------------------------------------ helpers */
+
+function readPackageVersion() {
+  try {
+    const here = fileURLToPath(import.meta.url);
+    const raw = readFileSync(join(dirname(here), 'package.json'), 'utf8');
+    const parsed = JSON.parse(raw);
+    return typeof parsed.version === 'string' ? parsed.version : '';
+  } catch (error) {
+    return '';
+  }
+}
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
