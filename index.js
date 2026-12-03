@@ -133,6 +133,41 @@ export function apply(ctx) {
       }),
     'piano-room health route',
   );
+
+  // Temporary diagnostic: reports whether this package made it into the web
+  // boot graph, so "the panel icon is missing" can be answered with data
+  // instead of guesswork.
+  ctx.effect(
+    () =>
+      webServer.register({
+        kind: 'exact',
+        path: '/piano-room/boot',
+        handler: async (req, res) => {
+          const out = { ok: true, self: null, entries: [], errors: [] };
+          try {
+            const clientModules = ctx.get('clientModules');
+            if (!clientModules || typeof clientModules.graph !== 'function') {
+              out.ok = false;
+              out.errors.push('clientModules service is unavailable');
+            } else {
+              const graph = clientModules.graph();
+              out.rev = graph && graph.rev;
+              out.entries = ((graph && graph.entries) || []).map((entry) => ({
+                id: entry.id,
+                url: entry.url,
+                immediately: entry.immediately === true,
+              }));
+              out.self = out.entries.find((entry) => entry.id === 'dsh-piano-room') || null;
+            }
+          } catch (error) {
+            out.ok = false;
+            out.errors.push(describe(error));
+          }
+          sendJson(res, 200, out);
+        },
+      }),
+    'piano-room boot diagnostic',
+  );
 }
 
 /* ------------------------------------------------------------------ helpers */

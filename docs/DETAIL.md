@@ -63,6 +63,12 @@ ctx.slots.inject('main', () => ctx.slots.register(
 
 它不能替代肉眼验收（配色、间距、真实出声），但能挡住 `ReferenceError`、hook 顺序错乱、空数据崩树这类致命问题。
 
+## 面板没出现时怎么查
+
+1. `GET /piano-room/boot` 会返回 `window.__DSH_BOOT__` 里的条目清单，`self` 段就是本插件。空的说明 bundle 没进组合图。
+2. bundle 的 `rows` 为空、且 `availability` 是 `missing`，多半是 `package.json` 读不进来——**包括文件开头多了一个 UTF-8 BOM**。DSH 用 `JSON.parse` 读 manifest，BOM 会让它直接报 `Unexpected token '\uFEFF'`，于是 patch 不生效、插件静默消失。仓库里的文件必须是「无 BOM 的 UTF-8」。
+3. 组合成功后 bundle 由 `/plugins/??dsh-piano-room/client.js&rev=<rev>` 提供，`rev` 就在 `/piano-room/boot` 的 `self.url` 里；这一条 200 才算客户端真的会被加载。
+
 ## 扩展点
 
 - 想加「作曲家全部作品」：`/piano-room/composer` 已支持 `limit`，前端把 `limit=30` 提到 50 即可。
